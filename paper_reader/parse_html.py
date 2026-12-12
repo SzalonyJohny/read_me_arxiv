@@ -135,8 +135,23 @@ def _norm_html(s: str) -> str:
     return re.sub(r"[ \t\r\n]+", " ", s.translate(_TEXT_TRANSLATION)).strip()
 
 
+# A TeX comment runs to the end of its line and takes the newline and the next line's indent along.
+# LaTeXML 0.8.8 wraps long alttext with "%<newline>"; joined into one line, the "%" would comment out
+# the rest of the formula.
+_TEX_COMMENT = re.compile(r"(?<!\\)%[^\n]*(?:\n[ \t]*|$)")
+# LaTeXML 0.8.8 writes sized delimiters with braces, "\Big{[}", which KaTeX rejects: "\Big[".
+_BRACED_DELIMITER = re.compile(r"\\(big|Big|bigg|Bigg)([lrm]?)\{(\\[a-zA-Z]+|\\.|[^{}\\\s])\}")
+
+
+def normalize_latexml_latex(latex: str) -> str:
+    """LaTeX from LaTeXML's alttext as KaTeX accepts it (see _TEX_COMMENT, _BRACED_DELIMITER)."""
+    latex = _TEX_COMMENT.sub("", latex)
+    return _BRACED_DELIMITER.sub(r"\\\1\2\3", latex)
+
+
 def clean_latex(latex: str) -> str:
     """One-line LaTeX without edge spacing (``~``, ``\\,``, ``\\quad``…) or a leading ``\\displaystyle``."""
+    latex = normalize_latexml_latex(latex)
     latex = re.sub(rf"^{_LATEX_EDGE_SPACE}|{_LATEX_EDGE_SPACE}$", "", latex)
     return norm_text(re.sub(r"^\\(?:displaystyle|textstyle)(?![a-zA-Z])", "", latex))
 
@@ -624,6 +639,8 @@ def _remove_noise(article: Tag, warnings: list[str]) -> None:
 def _title(soup: BeautifulSoup, article: Tag, conv: _Converter) -> str:
     h1 = article.find(class_="ltx_title_document")
     if h1 is not None:
+        for note in h1.select(".ltx_pubnotes, .ltx_note"):  # \thanks{Project page: …} after the title
+            note.decompose()
         title = conv.inline(h1).text
         h1.decompose()
         if title:

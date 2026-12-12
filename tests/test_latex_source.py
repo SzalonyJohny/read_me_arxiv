@@ -225,3 +225,28 @@ def test_ingest_reports_both_failures(mock_arxiv, monkeypatch, tmp_path):
 def test_ingest_without_source(mock_arxiv, tmp_path):
     with pytest.raises(ArxivUnreadable, match=r"e-print/2610\.00009 returned 404"):
         ingest_arxiv("2610.00009", tmp_path / "papers")
+
+
+# --------------------------------------------------------------------------- LaTeXML 0.8.8 quirks
+
+
+def test_clean_latex_normalizes_latexml_output():
+    from paper_reader.parse_html import clean_latex
+
+    # long alttext is wrapped with "%<newline>": joined, the "%" would comment out the rest
+    assert clean_latex("\\hat%\n{r}_{t+1}=r_{\\omega%\n}(s)") == "\\hat{r}_{t+1}=r_{\\omega}(s)"
+    # KaTeX rejects braced sized delimiters
+    assert clean_latex("\\Big{[}x\\Big{]}+\\bigl{\\{}y\\bigr{\\}}+\\Big{|}z\\Big{\\|}") == \
+        "\\Big[x\\Big]+\\bigl\\{y\\bigr\\}+\\Big|z\\Big\\|"
+    assert clean_latex("50\\% of x") == "50\\% of x"  # an escaped percent stays
+
+
+def test_title_drops_thanks_note():
+    from paper_reader.parse_html import parse_latexml
+
+    html = LATEXML_OUT.replace(
+        "A Paper Without HTML</h1>",
+        'A Paper Without HTML<span class="ltx_pubnotes"><span class="ltx_pubnote ltx_role_thanks">'
+        '<span class="ltx_note_name">Thanks: </span>Project page: https://example.org</span></span></h1>')
+    paper = parse_latexml(html, page_url="", arxiv_id="2610.00001", version="v1", source_url="x")
+    assert paper.title == "A Paper Without HTML"

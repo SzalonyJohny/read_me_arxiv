@@ -374,13 +374,18 @@ function renderSection(section) {
     h("span", { text: mathDelimiters(section.title) }));
   const blocks = section.blocks.map(renderBlock);
   section.blocks.forEach((block, i) => {
-    // \paragraph / theorem / proof titles run into the paragraph that follows them.
-    if (block.type === "heading_note" && section.blocks[i + 1]?.type === "paragraph") blocks[i].classList.add("run-in");
+    // \paragraph / theorem / proof titles run into the paragraph that follows them: the title goes
+    // inline at the start of the paragraph's element, so both wrap as one text on any width.
+    if (block.type === "heading_note" && section.blocks[i + 1]?.type === "paragraph") {
+      blocks[i].classList.add("run-in");
+      blocks[i + 1].prepend(blocks[i]);
+      blocks[i] = null;
+    }
   });
   return h("section", { class: `sec sec-${section.kind} lvl-${section.level}` },
     heading,
     section.speech_title && speechBox(section.speech_title, null),
-    blocks);
+    blocks.filter(Boolean));
 }
 
 const BLOCK_RENDERERS = {
@@ -863,7 +868,8 @@ function sentenceRanges(el) {
   const pieces = [];
   let text = "";
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
-    acceptNode: (node) => (node.parentElement.closest(".speech, .katex-mathml")
+    // a run-in title nested at the start of a paragraph is a unit of its own
+    acceptNode: (node) => (node.parentElement.closest(".speech, .katex-mathml") || node.parentElement.closest(".blk") !== el
       ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
   });
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {

@@ -616,19 +616,20 @@ h4.sec-title {
   color: var(--muted);
 }
 
-/* A heading note (\paragraph, theorem or proof title) runs into the paragraph after it. */
+/* A heading note (\paragraph, theorem or proof title) runs into the paragraph after it: reader.js
+   puts it inline at the start of the paragraph (a float broke words beside it, "N orm", and pushed
+   the paragraph below a title that wrapped on a phone). */
 .blk-heading_note.run-in {
-  float: left;
-  /* No taller than the first line, or the second line would wrap around it too. */
-  margin-bottom: -0.5em;
-  margin-right: 0.15em;
-  padding-bottom: 0;
-  padding-right: 4px;
+  display: inline;
+  margin: 0 0.3em 0 0;
+  padding: 0;
+  border-radius: 3px;
+  box-shadow: none;
 }
 
 body.show-speech .blk-heading_note.run-in {
-  float: none;
-  margin-bottom: 0.4em;
+  display: block;
+  margin: 0 0 0.4em;
 }
 
 .blk-equation {
@@ -671,6 +672,13 @@ body.show-speech .blk-heading_note.run-in {
 
 .paper .katex {
   font-size: 1.05em;
+}
+
+/* KaTeX's hidden MathML copy is position: absolute. Without a positioned ancestor it escapes the
+   overflow: hidden / auto boxes it sits in (the clipped title in the top bar, wide equations) and
+   widens the whole page: a 412 px phone got a 1195 px wide page for "$\nabla$Mimic: …". */
+.katex {
+  position: relative;
 }
 
 /* Inline content from Block.html */
