@@ -7,7 +7,7 @@ Everything runs locally on your machine. Paid services are optional, and nothing
 ## Features
 
 - **Input**
-  - arXiv links in any form: `/abs/`, `/pdf/`, `/html/`, with or without a version.
+  - arXiv links in any form: `/abs/`, `/pdf/`, `/html/`, with or without a version. arXiv's HTML version is used when there is one. Otherwise the paper's LaTeX source is converted locally with LaTeXML (needs `latexml`, see below). Figures drawn in TikZ/pgfplots are then cropped from arXiv's PDF.
   - PDF uploads, with three extraction methods; an analysis of the PDF takes about a second and shows a time estimate for each:
     - **arXiv HTML**, when the PDF is an arXiv paper. Exact text, LaTeX maths and figures.
     - **Text layer** (PyMuPDF). About a second; equations stay as plain text.
@@ -74,6 +74,7 @@ uv run paper-reader serve     # http://127.0.0.1:8000
 | LLM clean-up with Claude Haiku 5.5 | `export ANTHROPIC_API_KEY=…` (≈ $0.01 per paper) |
 | LLM clean-up with Codex (`gpt-6-luna`) | install the [Codex CLI](https://github.com/openai/codex) and run `codex login` (uses your ChatGPT plan) |
 | ElevenLabs narration | `export ELEVENLABS_API_KEY=…` (≈ $0.04–0.08 per 1,000 characters) |
+| arXiv papers without an HTML version | `sudo apt install latexml` (or set `PAPER_READER_LATEXMLC` to a `latexmlc` command, e.g. a wrapper that runs it in a container) |
 | PDF OCR (DeepSeek-OCR 2) | `cd ocr_worker && uv sync`, then download the weights once with `ocr_worker/.venv/bin/python -c "from huggingface_hub import snapshot_download; snapshot_download('unsloth/DeepSeek-OCR-2')"` |
 
 When none of the LLM options is configured, the rule-based clean-up is used on its own. The upload page shows why the OCR option is unavailable, if it is.
@@ -110,7 +111,7 @@ uv run paper-reader serve [--host 0.0.0.0] [--port 8000] [--ssl-certfile F --ssl
 ## How it works
 
 ```
-arXiv link ─► arXiv HTML parser ─┐
+arXiv link ─► arXiv HTML (else LaTeX source ─► LaTeXML) ─► parser ─┐
 PDF ─► analyze ─► text layer │ DeepSeek-OCR 2 ─► assemble ─┤
                                                            ▼
                         Paper (sections, blocks, equations, figures)
@@ -133,6 +134,7 @@ Every stage writes files the next one reads, all under `data/` (git-ignored):
 paper_reader/
   models.py            data contract: Paper / Section / Block / Figure, Estimate, AudioManifest
   arxiv.py, parse_html.py      arXiv link → LaTeXML HTML → Paper
+  latex_source.py      fallback: arXiv e-print → local LaTeXML (latexml_bindings/ hold its overrides)
   pdf/                 analyze.py, text_layer.py, ocr.py (DeepSeek-OCR 2 worker), assemble.py, ingest.py
   textfilter.py        rule-based speech text (LaTeX → words, citations, abbreviations, units)
   definitions.py       finds where a paper defines its symbols (for reading equations by meaning)
@@ -159,7 +161,8 @@ The test paper (arXiv 2601.17428) is not stored in the repository. Its PDF and H
 
 ## Notes and limitations
 
-- **arXiv only for links.** The arXiv path needs arXiv's HTML version of the paper. For papers without one, upload the PDF instead.
+- **arXiv only for links.** Without an arXiv HTML version the paper is read from its LaTeX source, and that needs LaTeXML installed. If arXiv only has a PDF, or LaTeXML fails, upload the PDF instead.
+- **LaTeX-source conversions** use Ubuntu's LaTeXML 0.8.8 with overrides in `paper_reader/latexml_bindings/`. These stub out `expl3`, which loops forever under siunitx/tcolorbox, and work around a siunitx `per-mode=symbol` bug. They also skip TikZ/pgfplots drawings, which take minutes and often crash the conversion. A skipped drawing is replaced by the figure's crop from arXiv's PDF. The conversion is kept in `data/papers/<id>/latex/` and reused on re-ingest.
 - **Equations from the text layer** are kept as plain text. Use the OCR method for maths-heavy or scanned PDFs.
 - **Designed voices are random.** A Qwen voice is made from its description once, and its reference clip is stored in `data/voices/qwen/`. A new checkout therefore designs a new, different take of the same description.
 - **Estimates are machine-specific.** Speeds, prices and time estimates were measured on one machine; `pricing.py` and `plan.md` say where each number comes from.

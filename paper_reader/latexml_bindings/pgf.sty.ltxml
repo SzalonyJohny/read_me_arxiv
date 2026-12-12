@@ -1,0 +1,7 @@
+# Stub: drawings are skipped, see pr_drawings.sty.ltxml.
+package LaTeXML::Package::Pool;
+use strict;
+use warnings;
+use LaTeXML::Package;
+RequirePackage('pr_drawings');
+1;

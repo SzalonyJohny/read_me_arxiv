@@ -209,6 +209,11 @@ def test_figure_mentions_are_canonical():
 
 
 LATEX = [
+    # thousands separators: braced always, a bare comma only for a lone number (siunitx \num, \qty)
+    (r"21{,}000", "21000"),
+    (r"129,514", "129514"),
+    (r"12,000.5\text{\,}\mathrm{h}", "12000.5 hours"),
+    (r"(1,234)", "1, 234"),
     (r"\alpha = 0.5", "alpha equals 0.5"),
     (r"\varepsilon", "epsilon"),
     (r"\Delta t", "Delta t"),

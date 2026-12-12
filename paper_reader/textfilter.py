@@ -945,9 +945,21 @@ def _tidy_math(text: str) -> str:
     return re.sub(r"\s+of$", "", text)
 
 
+# Thousands separators: "21{,}000" always; "129,514" (siunitx \num) only as the whole span, maybe
+# followed by a siunitx unit, since a bare comma between digits can also separate a pair "(1,234)".
+_BRACED_THOUSANDS = re.compile(r"(?<=\d)\{,\}(?=\d{3}(?!\d))")
+_WHOLE_NUMBER = re.compile(r"[-+]?\d{1,3}(?:,\d{3})+(?:\.\d+)?(?=\\text\{\\,\}|$)")
+
+
+def _join_thousands(latex: str) -> str:
+    latex = _BRACED_THOUSANDS.sub("", latex)
+    match = _WHOLE_NUMBER.match(latex)
+    return match.group().replace(",", "") + latex[match.end():] if match else latex
+
+
 def _convert(latex: str) -> tuple[str, bool]:
     """(spoken text, clean) — clean is False when anything had to be guessed or dropped."""
-    parser = _Parser(latex.strip())
+    parser = _Parser(_join_thousands(latex.strip()))
     nodes = parser.parse()
     if len(nodes) == 3 and _is_sym(nodes[0], "num") and _is_sym(nodes[1], "op", "minus") \
             and _is_sym(nodes[2], "num"):

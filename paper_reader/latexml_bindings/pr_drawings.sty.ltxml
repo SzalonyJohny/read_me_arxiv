@@ -1,0 +1,126 @@
+# Drawings (TikZ, pgfplots, tikz-cd, circuitikz) are skipped, not rendered: LaTeXML's pgf driver is
+# slow on plots (minutes per figure) and often dies, taking the whole paper with it, while we only
+# need the text. The stub bindings tikz/pgf/pgfplots/pgfplotstable/tikz-cd.sty.ltxml load this file
+# in place of LaTeXML's own. Captions stay, so a figure is still described.
+package LaTeXML::Package::Pool;
+use strict;
+use warnings;
+use LaTeXML::Package;
+
+RequirePackage('xcolor');
+RequirePackage('graphicx');  # tikz loads it, papers rely on that
+
+# Marks where a drawing was skipped: latex_source.py puts the figure's crop from arXiv's PDF there.
+DefConstructor('\prSkippedDrawing', "<ltx:text class='pr_skipped_drawing'></ltx:text>");
+
+# Tokens that stand in for a skipped drawing: the marker, then the images the drawing placed
+# (\includegraphics inside a node), without their options, which may use the drawing's own macros.
+sub pr_replacement {
+  my (@files) = @_;
+  my %seen;
+  my @out = (T_CS('\prSkippedDrawing'));
+  foreach my $file (grep { !$seen{$_}++ } @files) {
+    push(@out, T_CS('\includegraphics'), T_BEGIN, Explode($file), T_END); }
+  return Tokens(@out); }
+
+# Reads one token of a skipped drawing; an \includegraphics takes its arguments along and adds its file.
+sub pr_read_drawing_token {
+  my ($gullet, $files) = @_;
+  my $token = $gullet->readToken;
+  if (defined $token && ToString($token) eq '\includegraphics') {
+    $gullet->skipSpaces;
+    my $star = $gullet->readToken;
+    $gullet->unread($star) if defined $star && ToString($star) ne '*';
+    $gullet->readOptional;
+    my $file = ToString($gullet->readArg);
+    $file =~ s/^\s+|\s+$//g;
+    push(@$files, $file) if $file ne ''; }
+  return $token; }
+
+# Swallow tokens up to the \end{$name} that closes this environment (nesting counted).
+sub pr_skip_environment {
+  my ($name) = @_;
+  DefMacroI(T_CS("\\begin{$name}"), undef, sub {
+      my ($gullet) = @_;
+      my $depth = 1;
+      my @files;
+      while (defined(my $token = pr_read_drawing_token($gullet, \@files))) {
+        my $cs = ToString($token);
+        if ($cs eq '\begin' || $cs eq '\end') {
+          my $arg = ToString($gullet->readArg);
+          $arg =~ s/^\s+|\s+$//g;
+          next if $arg ne $name;
+          $depth += ($cs eq '\begin') ? 1 : -1;
+          last if $depth == 0; } }
+      return pr_replacement(@files); });
+  DefMacroI(T_CS("\\end{$name}"), undef, Tokens());
+  return; }
+
+pr_skip_environment($_) foreach qw(tikzpicture pgfpicture axis semilogxaxis semilogyaxis loglogaxis
+  polaraxis groupplot tikzcd circuitikz scope pgfonlayer);
+
+# \tikz[options]{body}  or  \tikz[options] path ... ;
+DefMacro('\tikz', sub {
+    my ($gullet) = @_;
+    $gullet->readOptional;
+    $gullet->skipSpaces;
+    my $next = $gullet->readToken;
+    return Tokens() unless defined $next;
+    my @files;
+    if ($next->getCatcode == CC_BEGIN) {
+      my $depth = 1;
+      while ($depth > 0 && defined(my $token = pr_read_drawing_token($gullet, \@files))) {
+        my $cc = $token->getCatcode;
+        $depth++ if $cc == CC_BEGIN;
+        $depth-- if $cc == CC_END; } }
+    else {
+      $gullet->unread($next);
+      while (defined(my $token = pr_read_drawing_token($gullet, \@files))) {
+        last if ToString($token) eq ';'; } }
+    return pr_replacement(@files); });
+
+# \tikzstyle{name}=[options]
+DefMacro('\tikzstyle{}', sub {
+    my ($gullet) = @_;
+    $gullet->skipSpaces;
+    my $next = $gullet->readToken;
+    if (defined $next && ToString($next) eq '=') {
+      $gullet->skipSpaces;
+      $gullet->readOptional; }
+    elsif (defined $next) {
+      $gullet->unread($next); }
+    return Tokens(); });
+
+# Set-up commands: all no-ops.
+DefMacro('\usetikzlibrary{}', '');
+DefMacro('\usepgflibrary{}', '');
+DefMacro('\usepgfplotslibrary{}', '');
+DefMacro('\tikzset{}', '');
+DefMacro('\pgfplotsset{}', '');
+DefMacro('\pgfplotstableset{}', '');
+DefMacro('\pgfkeys{}', '');
+DefMacro('\pgfqkeys{}{}', '');
+DefMacro('\tikzfading[]', '');
+DefMacro('\tikzexternalize[]', '');
+DefMacro('\tikzsetnextfilename{}', '');
+DefMacro('\tikzexternaldisable', '');
+DefMacro('\tikzexternalenable', '');
+DefMacro('\pgfdeclarelayer{}', '');
+DefMacro('\pgfsetlayers{}', '');
+DefMacro('\pgfmathsetmacro{}{}', '');
+DefMacro('\pgfmathsetlengthmacro{}{}', '');
+DefMacro('\pgfmathtruncatemacro{}{}', '');
+DefMacro('\pgfmathparse{}', '');
+DefMacro('\pgfplotstableread[]{}{}', '');
+DefMacro('\pgfplotstabletypeset[]{}', '');
+DefMacro('\pgfplotstablegetelem{}{}', '');
+DefMacro('\pgfplotscreateplotcyclelist{}{}', '');
+DefMacro('\pgfdeclareplotmark{}{}', '');
+DefMacro('\pgfdeclarepatternformonly[]{}{}{}{}{}', '');
+DefMacro('\tikzcdset{}', '');
+DefMacro('\ctikzset{}', '');
+DefMacro('\pgfmathresult', '');
+DefMacro('\pgfkeysvalueof{}', '');
+DefMacro('\pgfversion', '3.1.10');
+
+1;

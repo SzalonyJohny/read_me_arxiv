@@ -677,10 +677,12 @@ def _authors(article: Tag) -> list[str]:
             "sup, .ltx_contact, .ltx_role_email, .ltx_role_affiliation, .ltx_role_address, a[href^='mailto:']"
         ):
             junk.decompose()
-        first_line = []
+        first_line = []  # the first non-blank line (some author blocks open with \\ or \vspace)
         for node in person.descendants:
             if isinstance(node, Tag) and node.name == "br":
-                break
+                if "".join(first_line).strip():
+                    break
+                first_line = []
             if type(node) is NavigableString:
                 first_line.append(str(node))
         names.extend(name for name in author_names("".join(first_line)) if name not in names)

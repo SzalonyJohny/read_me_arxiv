@@ -110,6 +110,8 @@ def add_references(paper_id: str, *, html: str | None = None) -> dict:
     from .parse_html import parse_latexml
 
     paper = load_paper(paper_id)
+    if paper.source == "arxiv-latex":
+        raise ValueError(f"{paper_id} was read from its LaTeX source: its references were kept at ingest")
     if paper.source != "arxiv-html":
         raise ValueError(f"{paper_id} was read from a PDF ({paper.source}): it has no bibliography to add")
     page_url = paper.html_url

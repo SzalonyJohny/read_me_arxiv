@@ -1,0 +1,9 @@
+# Stub that replaces LaTeXML's expl3.sty binding during paper-reader conversions.
+# LaTeXML 0.8.8 (Ubuntu's package) loops forever (token limit or timeout) on the expl3 of
+# TeX Live 2023+, which its siunitx and tcolorbox bindings load via RequirePackage('expl3')
+# although they are implemented in Perl. With this stub those packages convert normally.
+package LaTeXML::Package::Pool;
+use strict;
+use warnings;
+use LaTeXML::Package;
+1;

@@ -1,0 +1,29 @@
+# Preloaded into every paper-reader LaTeXML conversion (see latex_source.py).
+# Goal: get the text of a paper out even when figures or macros fail; we read papers aloud,
+# so a broken drawing must not cost the rest of the document.
+package LaTeXML::Package::Pool;
+use strict;
+use warnings;
+use LaTeXML::Package;
+
+# LaTeXML aborts the whole document after 100 errors; a few pgfplots figures reach that alone.
+AssignValue(MAX_ERRORS => 100000, 'global');
+
+# siunitx v3 commands that LaTeXML 0.8.8's siunitx binding lacks, mapped to their v2 forms.
+# Macros expand at use time, so the siunitx binding (loaded later by the paper) provides \SI etc.
+DefMacro('\qty', '\SI');
+DefMacro('\qtyrange', '\SIrange');
+DefMacro('\qtylist', '\SIlist');
+DefMacro('\qtyproduct', '\SI');
+DefMacro('\unit', '\si');
+DefMacro('\numproduct', '\num');
+
+# Table colouring from xcolor's [table] option / colortbl: no visual meaning for us.
+DefMacro('\columncolor[]{}', '');
+DefMacro('\rowcolors[]{}{}{}', '');
+DefMacro('\cellcolor[]{}', '');
+
+# Common conference-style front-matter commands, when the style's raw .sty does not define them.
+DefMacro('\keywords{}', '');
+
+1;

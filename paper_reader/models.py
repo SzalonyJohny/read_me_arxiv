@@ -106,8 +106,8 @@ class Paper(BaseModel):
     title: str
     authors: list[str] = Field(default_factory=list)
     source_url: str  # what the user pasted
-    html_url: str | None = None  # the arXiv HTML page actually parsed
-    source: Literal["arxiv-html", "pdf-text", "pdf-ocr"] = "arxiv-html"
+    html_url: str | None = None  # the arXiv HTML page actually parsed (arxiv-latex: the abstract page)
+    source: Literal["arxiv-html", "arxiv-latex", "pdf-text", "pdf-ocr"] = "arxiv-html"
     include_appendix: bool = False
     sections: list[Section] = Field(default_factory=list)
     figures: dict[str, Figure] = Field(default_factory=dict)

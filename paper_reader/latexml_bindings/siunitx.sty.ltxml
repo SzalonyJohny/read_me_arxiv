@@ -1,0 +1,23 @@
+# Loads LaTeXML's own siunitx binding, then works around a bug in it (LaTeXML 0.8.8):
+# with per-mode=symbol every unit without a denominator gets a trailing "/" (\qty{3}{\hour} -> "3 h/",
+# which is then read aloud as "3 hours slash"). repeated-symbol renders a single denominator the same
+# way (m/s) and handles none correctly, so symbol is read as repeated-symbol.
+package LaTeXML::Package::Pool;
+use strict;
+use warnings;
+use LaTeXML::Package;
+
+my $system_binding = $INC{'LaTeXML/Package.pm'};
+$system_binding =~ s/\.pm$/\/siunitx.sty.ltxml/;
+do $system_binding;
+die "loading $system_binding: $@" if $@;
+
+{
+  no warnings 'redefine';
+  my $choice = \&six_getChoice;
+  *six_getChoice = sub {
+    my $value = $choice->(@_);
+    return (ToString($_[0]) eq 'per-mode' && defined $value && $value eq 'symbol') ? 'repeated-symbol' : $value; };
+}
+
+1;

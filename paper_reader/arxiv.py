@@ -1,9 +1,14 @@
-"""arXiv link -> id/version, HTML fetch, figure download, and the ingest entry point."""
+"""arXiv link -> id/version, HTML fetch, figure download, and the ingest entry point.
+
+Papers without an arXiv HTML version fall back to their LaTeX source, converted locally with the
+same converter (LaTeXML, see latex_source.py).
+"""
 
 from __future__ import annotations
 
 import mimetypes
 import re
+import shutil
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -11,6 +16,7 @@ from urllib.parse import unquote, urlsplit
 
 import httpx
 
+from . import latex_source
 from .models import Paper
 from .parse_html import parse_latexml
 
@@ -32,6 +38,10 @@ _HOSTS = {"arxiv.org", "www.arxiv.org", "export.arxiv.org"}
 
 class ArxivHTMLUnavailable(RuntimeError):
     """arXiv has no usable HTML (LaTeXML) version of the paper."""
+
+
+class ArxivUnreadable(ArxivHTMLUnavailable):
+    """Neither arXiv's HTML nor the paper's LaTeX source could be read."""
 
 
 def parse_arxiv_url(url: str) -> tuple[str, str | None]:
@@ -79,10 +89,7 @@ def fetch_html(arxiv_id: str, version: str | None) -> tuple[str, str, str]:
 
 
 def _unavailable_message(arxiv_id: str, version: str | None, reason: str) -> str:
-    return (
-        f"arXiv has no HTML version of {arxiv_id}{version or ''} ({reason}). "
-        "Only arXiv's HTML (LaTeXML) rendering is supported; the PDF fallback is not in v1."
-    )
+    return f"arXiv has no HTML version of {arxiv_id}{version or ''} ({reason})."
 
 
 def _detect_version(arxiv_id: str, final_url: str, html: str) -> str:
@@ -200,6 +207,7 @@ def ingest_arxiv(
 ) -> Paper:
     """arXiv link -> parsed Paper with figures downloaded into papers_root/<paper_id>/figures.
 
+    Reads arXiv's HTML; when there is none (or it holds no text), converts the LaTeX source.
     Does not write paper.json (the pipeline saves it).
     """
 
@@ -210,22 +218,20 @@ def ingest_arxiv(
     progress(0.0, "Reading the arXiv link")
     arxiv_id, version = parse_arxiv_url(url)
     progress(0.05, f"Fetching the arXiv HTML of {arxiv_id}{version or ''}")
-    html, final_url, version = fetch_html(arxiv_id, version)
-    progress(0.3, "Parsing the paper")
-    paper = parse_latexml(
-        html,
-        page_url=final_url,
-        arxiv_id=arxiv_id,
-        version=version or None,
-        source_url=url,
-        include_appendix=include_appendix,
-    )
-    spoken = sum(len(b.text) for b in paper.iter_blocks() if b.speak)
-    if spoken < MIN_SPOKEN_CHARS:
-        raise ArxivHTMLUnavailable(
-            _unavailable_message(arxiv_id, version, f"the HTML has only {spoken} characters of text; "
-                                 "the source probably just embeds a PDF")
-        )
+    try:
+        html, final_url, version = fetch_html(arxiv_id, version)
+        progress(0.3, "Parsing the paper")
+        paper = parse_latexml(html, page_url=final_url, arxiv_id=arxiv_id, version=version or None,
+                              source_url=url, include_appendix=include_appendix)
+        _check_spoken(paper, f"arXiv's HTML of {arxiv_id}{version or ''}", "the source probably just embeds a PDF")
+    except ArxivHTMLUnavailable as html_error:
+        progress(0.08, f"{html_error} Trying the LaTeX source")
+        try:
+            paper = _paper_from_latex(arxiv_id, version, url, papers_root, include_appendix,
+                                      lambda m: progress(0.1, m))
+        except (latex_source.ArxivSourceUnavailable, ArxivHTMLUnavailable) as latex_error:
+            raise ArxivUnreadable(f"{html_error} The LaTeX source fallback failed too: {latex_error}") from latex_error
+        paper.warnings.insert(0, f"{html_error} Read from the LaTeX source, converted locally with LaTeXML.")
     n_images = len({img for f in paper.figures.values() for img in f.images})
     progress(0.4, f"Downloading {n_images} figure images")
     download_figures(
@@ -235,3 +241,50 @@ def ingest_arxiv(
     )
     progress(1.0, f"Parsed {paper.title!r}")
     return paper
+
+
+def _check_spoken(paper: Paper, what: str, likely: str) -> None:
+    spoken = sum(len(b.text) for b in paper.iter_blocks() if b.speak)
+    if spoken < MIN_SPOKEN_CHARS:
+        raise ArxivHTMLUnavailable(f"{what} has only {spoken} characters of text; {likely}")
+
+
+def _paper_from_latex(arxiv_id: str, version: str | None, url: str, papers_root: Path,
+                      include_appendix: bool, progress: Callable[[str], None]) -> Paper:
+    """The LaTeX source -> LaTeXML (locally) -> the same parser as arXiv's HTML. Figure images,
+    which LaTeXML writes next to its HTML, are copied into <paper_dir>/figures."""
+    with httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT, follow_redirects=True) as client:
+        conv = latex_source.convert_arxiv_source(client, arxiv_id, version, papers_root, progress=progress)
+    progress("Parsing the paper")
+    paper = parse_latexml(conv.html, page_url="", arxiv_id=arxiv_id, version=conv.version,
+                          source_url=url, include_appendix=include_appendix)
+    paper.source = "arxiv-latex"
+    paper.html_url = f"https://arxiv.org/abs/{arxiv_id}{conv.version or ''}"
+    paper.warnings.extend(conv.warnings)
+    _check_spoken(paper, "The LaTeXML conversion", "LaTeXML probably failed: " +
+                  (latex_source.conversion_status(conv.out_dir) or "see its log"))
+    _copy_local_images(paper, conv.out_dir, papers_root / paper.paper_id / "figures")
+    return paper
+
+
+def _copy_local_images(paper: Paper, out_dir: Path, fig_dir: Path) -> None:
+    """Figure images given relative to out_dir -> copies in fig_dir, referenced as "figures/<name>"."""
+    fig_dir.mkdir(parents=True, exist_ok=True)
+    local = [img for fig in paper.figures.values() for img in fig.images
+             if not img.startswith(("http://", "https://"))]
+    names = _local_names(local)
+    root = out_dir.resolve()
+    for fig in paper.figures.values():
+        kept = []
+        for img in fig.images:
+            if img.startswith(("http://", "https://")):
+                kept.append(img)
+                continue
+            src = (out_dir / unquote(img)).resolve()
+            if not src.is_relative_to(root) or not src.is_file():
+                paper.warnings.append(f"{fig.label}: LaTeXML did not produce the image {img}")
+                continue
+            shutil.copy2(src, fig_dir / names[img])
+            if (path := f"figures/{names[img]}") not in kept:
+                kept.append(path)
+        fig.images = kept

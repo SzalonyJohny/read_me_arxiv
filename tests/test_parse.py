@@ -356,7 +356,7 @@ def test_fetch_html_detects_version_and_unavailable(mock_http):
     html, final_url, version = fetch_html("2601.17428", None)
     assert (final_url, version) == ("https://arxiv.org/html/2601.17428v1", "v1")
     assert "ltx_document" in html
-    with pytest.raises(ArxivHTMLUnavailable, match="PDF fallback is not in v1"):
+    with pytest.raises(ArxivHTMLUnavailable, match="returned 404"):
         fetch_html("2601.17428", "v9")
     mock_http.routes["https://arxiv.org/html/2601.99999"] = httpx.Response(200, text="<html>Conversion failed</html>")
     with pytest.raises(ArxivHTMLUnavailable):
